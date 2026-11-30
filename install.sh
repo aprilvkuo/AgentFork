@@ -5,16 +5,19 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGETS="agy,claude,codex,pi"
 DRY_RUN=0
 WIRE_HOOKS=0
+WIRE_RULES=0
 ENABLE_TIMER=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --targets) TARGETS="$2"; shift 2 ;;
     --wire-hooks) WIRE_HOOKS=1; shift ;;
+    --wire-rules) WIRE_RULES=1; shift ;;
+    --full) WIRE_HOOKS=1; WIRE_RULES=1; shift ;;
     --enable-timer) ENABLE_TIMER=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help)
-      echo "Usage: ./install.sh [--targets agy,claude,codex,pi] [--wire-hooks] [--enable-timer] [--dry-run]"
+      echo "Usage: ./install.sh [--targets agy,claude,codex,pi] [--full] [--wire-hooks] [--wire-rules] [--enable-timer] [--dry-run]"
       exit 0
       ;;
     *) echo "Unknown arg: $1" >&2; exit 1 ;;
@@ -27,6 +30,35 @@ run() {
   else
     "$@"
   fi
+}
+
+sync_rule_block() {
+  local target_file="$1"
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "[dry-run] sync AgentFork rule block -> $target_file"
+    return
+  fi
+  python3 - "$target_file" "$REPO_DIR/rules/brain-worker.md" <<'PY'
+import os, re, sys
+target, src = sys.argv[1], sys.argv[2]
+os.makedirs(os.path.dirname(target), exist_ok=True)
+with open(src, "r", encoding="utf-8") as f:
+    body = f.read().strip()
+block = f"<!-- AGENTFORK:START -->\n{body}\n<!-- AGENTFORK:END -->"
+existing = ""
+if os.path.isfile(target):
+    with open(target, "r", encoding="utf-8") as f:
+        existing = f.read()
+if "<!-- AGENTFORK:START -->" in existing and "<!-- AGENTFORK:END -->" in existing:
+    updated = re.sub(r"<!-- AGENTFORK:START -->.*?<!-- AGENTFORK:END -->", block, existing, flags=re.DOTALL)
+elif existing.strip():
+    updated = existing.rstrip() + "\n\n" + block + "\n"
+else:
+    updated = block + "\n"
+with open(target, "w", encoding="utf-8") as f:
+    f.write(updated)
+print(f"    Synced always-on rule block in {target}")
+PY
 }
 
 wire_agy_hooks() {
@@ -102,7 +134,7 @@ IFS=',' read -ra TARGET_ARR <<< "$TARGETS"
 for t in "${TARGET_ARR[@]}"; do
   case "$t" in
     agy)
-      echo "==> Linking AgentFork skill for agy (~/.agents/skills/agentfork)"
+      echo "==> Configuring agy"
       run mkdir -p "$HOME/.agents/skills"
       run ln -sfn "$REPO_DIR/skills/agentfork" "$HOME/.agents/skills/agentfork"
       if [[ "$WIRE_HOOKS" -eq 1 && "$DRY_RUN" -eq 0 ]]; then
@@ -110,9 +142,17 @@ for t in "${TARGET_ARR[@]}"; do
       elif [[ "$WIRE_HOOKS" -eq 1 ]]; then
         echo "[dry-run] wire agy hooks in ~/.gemini/config/hooks.json"
       fi
+      if [[ "$WIRE_RULES" -eq 1 ]]; then
+        # Only append if user's GEMINI.md doesn't already include Auto-Triage rules
+        if ! grep -q "Auto-Triage" "$HOME/.gemini/config/GEMINI.md" 2>/dev/null; then
+          sync_rule_block "$HOME/.gemini/config/GEMINI.md"
+        else
+          echo "    ~/.gemini/config/GEMINI.md already contains Auto-Triage rules (kept intact)"
+        fi
+      fi
       ;;
     claude)
-      echo "==> Linking AgentFork skill for claude (~/.claude/skills/agentfork)"
+      echo "==> Configuring claude"
       run mkdir -p "$HOME/.claude/skills"
       run ln -sfn "$REPO_DIR/skills/agentfork" "$HOME/.claude/skills/agentfork"
       if [[ "$WIRE_HOOKS" -eq 1 && "$DRY_RUN" -eq 0 ]]; then
@@ -120,17 +160,26 @@ for t in "${TARGET_ARR[@]}"; do
       elif [[ "$WIRE_HOOKS" -eq 1 ]]; then
         echo "[dry-run] wire claude Stop hook in ~/.claude/settings.json"
       fi
+      if [[ "$WIRE_RULES" -eq 1 ]]; then
+        sync_rule_block "$HOME/.claude/CLAUDE.md"
+      fi
       ;;
     codex)
-      echo "==> Linking AgentFork skill for codex (~/.agents/skills/agentfork)"
+      echo "==> Configuring codex"
       run mkdir -p "$HOME/.agents/skills"
       run ln -sfn "$REPO_DIR/skills/agentfork" "$HOME/.agents/skills/agentfork"
+      if [[ "$WIRE_RULES" -eq 1 ]]; then
+        sync_rule_block "$HOME/.codex/AGENTS.md"
+      fi
       ;;
     pi)
-      echo "==> Installing Pi extension (~/.pi/agent/extensions/agentfork-guard.ts)"
+      echo "==> Configuring pi"
       run mkdir -p "$HOME/.pi/agent/extensions" "$HOME/.pi/agent/skills"
       run ln -sfn "$REPO_DIR/src/agentfork/extensions/pi/agentfork-guard.ts" "$HOME/.pi/agent/extensions/agentfork-guard.ts"
       run ln -sfn "$REPO_DIR/skills/agentfork" "$HOME/.pi/agent/skills/agentfork"
+      if [[ "$WIRE_RULES" -eq 1 ]]; then
+        sync_rule_block "$HOME/.pi/agent/AGENTS.md"
+      fi
       ;;
     *)
       echo "Skipping unknown target: $t"
@@ -147,4 +196,4 @@ if [[ "$ENABLE_TIMER" -eq 1 ]]; then
   run systemctl --user enable --now agentfork-watch.timer
 fi
 
-echo "==> Done! Run 'agentfork audit' or 'agentfork goal --dry-run \"...\"' to verify."
+echo "==> Done! Always-on rules and hooks are active in all newly started CLI sessions."
