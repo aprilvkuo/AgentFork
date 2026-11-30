@@ -34,7 +34,20 @@ chmod +x install.sh
 
 Add `--enable-timer` if you also want the 5-minute zero-token `systemd --user` watchdog.
 
-### 1. Autonomous Brain/Worker Goal Loop (`agentfork goal`)
+### 1. Auto-Triage by Task Size (`agentfork auto` — Recommended Default)
+
+Zero-token (<5ms) local triage scores prompt scope, referenced file sizes (>800 lines), and verification needs, then routes automatically:
+- **Small** → single direct worker (no unnecessary multi-stage cold-start overhead)
+- **Medium** → deterministic `Scout (flash) -> Coder -> Verifier (flash)` + auto-retry (skips extra Brain planning turn)
+- **Large** → full Brain-planned heterogeneous DAG + per-run isolation + auto-retry
+
+```bash
+agentfork auto "Fix typo in README.md" --dry-run
+agentfork auto "Fix pagination bug and add unit test" --verify "pytest -q" --dry-run
+agentfork auto "Refactor team_runner_v5.py into modular components" --verify "pytest -q"
+```
+
+### 2. Explicit Autonomous Goal Loop (`agentfork goal`)
 
 Describe a high-level objective once — AgentFork invokes your configured **Brain** to plan stages, dispatches heterogeneous short-lived workers (`scout -> coder -> verifier`) inside an isolated `.agentfork/runs/<run_id>/` directory, and automatically retries fresh `coder -> verifier` workers if verification fails:
 

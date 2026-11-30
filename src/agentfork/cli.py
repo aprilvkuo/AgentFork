@@ -12,6 +12,7 @@ from agentfork.core.auditor import collect_diagnostics, evaluate_alerts, render_
 from agentfork.core.config import load_config
 from agentfork.core.orchestrator import load_workflow, run_goal, run_stage, run_workflow
 from agentfork.core.schema import WorkerStage
+from agentfork.core.triage import triage_task
 
 
 def _cmd_audit(args: argparse.Namespace) -> int:
@@ -119,6 +120,51 @@ def _cmd_goal(args: argparse.Namespace) -> int:
     return 0 if summary["succeeded"] else 1
 
 
+def _cmd_auto(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    work_dir = args.cwd or "."
+    decision = triage_task(args.task, work_dir=work_dir, verify_cmd=args.verify or "")
+
+    if decision.tier == "small":
+        role = "scout" if decision.readonly else "coder"
+        stage = WorkerStage(name=f"direct-{role}", role=role, prompt=args.task, cwd=work_dir)
+        res = run_stage(stage, cfg=cfg, work_dir=work_dir, dep_handoffs={}, dry_run=args.dry_run)
+        out = {"triage": decision.to_dict(), "mode": "direct", "succeeded": res.returncode == 0, "results": [res.to_dict()]}
+    elif decision.tier == "medium":
+        summary = run_goal(
+            args.task,
+            cfg=cfg,
+            work_dir=work_dir,
+            verify_cmd=args.verify or "",
+            max_retries=args.max_retries,
+            use_brain_planner=False,
+            max_workers=args.max_workers,
+            dry_run=args.dry_run,
+        )
+        out = {"triage": decision.to_dict(), "mode": "fast-3stage", **summary}
+    else:
+        summary = run_goal(
+            args.task,
+            cfg=cfg,
+            work_dir=work_dir,
+            verify_cmd=args.verify or "",
+            max_retries=args.max_retries,
+            use_brain_planner=True,
+            max_workers=args.max_workers,
+            dry_run=args.dry_run,
+        )
+        out = {"triage": decision.to_dict(), "mode": "brain-dag", **summary}
+
+    if args.json:
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+    else:
+        print(f"AgentFork Auto Triage: tier={decision.tier.upper()} strategy={decision.strategy} (score={decision.score})")
+        print(f"Reasons: {'; '.join(decision.reasons)}")
+        for r in out["results"]:
+            print(f"- [{r['stage']}] role={r['role']} cli={r['cli']} model={r['model'] or 'default'} rc={r['returncode']} ({r['duration_sec']}s) -> {r['handoff_path']}")
+    return 0 if out["succeeded"] else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="agentfork",
@@ -174,6 +220,16 @@ def main(argv: list[str] | None = None) -> int:
     p_goal.add_argument("--dry-run", action="store_true", help="Preview planned stages without spawning CLIs")
     p_goal.add_argument("--json", action="store_true", help="Output JSON summary")
     p_goal.set_defaults(func=_cmd_goal)
+
+    p_auto = sub.add_parser("auto", help="Auto-triage task size (small/medium/large) with 0 LLM tokens and route optimally.")
+    p_auto.add_argument("task", help="Task description")
+    p_auto.add_argument("--verify", help="Optional verification command")
+    p_auto.add_argument("--max-retries", type=int, default=2, help="Auto retries for medium/large tasks")
+    p_auto.add_argument("--cwd", help="Working directory")
+    p_auto.add_argument("--max-workers", type=int, default=4, help="Max parallel workers per wave")
+    p_auto.add_argument("--dry-run", action="store_true", help="Preview triage & execution plan without spawning CLIs")
+    p_auto.add_argument("--json", action="store_true", help="Output JSON result")
+    p_auto.set_defaults(func=_cmd_auto)
 
     args = parser.parse_args(argv)
     return int(args.func(args))

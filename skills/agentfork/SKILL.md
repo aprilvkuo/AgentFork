@@ -21,14 +21,15 @@ agentfork audit --targets agy,codex # Filter specific CLIs
 agentfork watch --dry-run           # Preview watchdog alerts
 ```
 
-## 2. Autonomous Goal Loop (`agentfork goal`)
+## 2. Auto-Triage & Autonomous Goal Loop (`agentfork auto` / `agentfork goal`)
 
-Let the Brain plan, dispatch heterogeneous workers (`scout -> coder -> verifier`),
-isolate handoffs per run (`.agentfork/runs/<run_id>/`), and automatically retry
-fresh `coder -> verifier` workers on test failure:
+Use `agentfork auto` as the default entrypoint — it triages task size in <5ms with
+0 LLM tokens (`small` -> direct single worker, `medium` -> fast 3-stage without
+extra Brain planning turn, `large` -> full Brain DAG + auto-retry):
 
 ```bash
-agentfork goal "Refactor auth middleware and add unit tests" --verify "pytest -q" --max-retries 2
+agentfork auto "Fix typo in README.md" --dry-run
+agentfork auto "Refactor auth middleware and add unit tests" --verify "pytest -q"
 agentfork goal "Fix pagination bug" --cwd /path/to/repo --dry-run
 ```
 

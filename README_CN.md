@@ -49,7 +49,20 @@ chmod +x install.sh
 
 如需同时开启 5 分钟零 token `systemd --user` 后台巡检，加上 `--enable-timer`。
 
-### 1. 一句话全自动闭环（`agentfork goal`）
+### 1. 自动按任务大小分流（`agentfork auto`，推荐默认入口）
+
+零 LLM token、毫秒级本地打分，自动识别任务体量（是否涉及 >800 行大文件、多文件重构、测试闭环等）并选择最省的路线：
+- **Small（小任务）**：直接单 worker 执行，**不拆多阶段**，避免多余冷启动开销；
+- **Medium（中等任务）**：跳过 Brain 规划调用，直接跑 `Scout (flash) -> Coder -> Verifier (flash)` + 失败自动重试；
+- **Large（大型任务 / 巨型文件重构）**：启动完整 **Brain 规划 → 多阶段异构 DAG → 自动重试闭环**。
+
+```bash
+agentfork auto "修复 README 里的拼写错误" --dry-run
+agentfork auto "修复分页边界 bug 并补单测" --verify "pytest -q" --dry-run
+agentfork auto "重构 team_runner_v5.py 并跑全套测试" --verify "pytest -q"
+```
+
+### 2. 显式全自动闭环（`agentfork goal`）
 
 只描述目标，自动完成 **Brain 规划 → Scout 侦察 → Coder 修改 → Verifier 验收 → 失败自动开新 Worker 修复复验**：
 
