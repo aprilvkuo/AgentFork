@@ -44,10 +44,10 @@
 ```bash
 cd ~/Projects/AgentFork
 chmod +x install.sh
-./install.sh --targets agy,claude,codex,pi --wire-hooks
+./install.sh --targets agy,claude,codex,pi --full
 ```
 
-如需同时开启 5 分钟零 token `systemd --user` 后台巡检，加上 `--enable-timer`。
+`--full`（等价于 `--wire-hooks --wire-rules`）会自动安装 CLI、软链 Skill、接好各家原生 Hook/扩展，并把 `Small / Medium / Large` 自动分流规则幂等写入 `agy` / `claude` / `codex` / `pi` 的全局规则文件——之后正常聊天直接生效，无需额外指令。如需同时开启 5 分钟零 token `systemd --user` 后台巡检，加上 `--enable-timer`。
 
 ### 1. 自动按任务大小分流（`agentfork auto`，推荐默认入口）
 

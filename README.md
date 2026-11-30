@@ -29,10 +29,10 @@ Zero third-party Python dependencies (Python 3.10+ stdlib only):
 ```bash
 cd ~/Projects/AgentFork
 chmod +x install.sh
-./install.sh --targets agy,claude,codex,pi --wire-hooks
+./install.sh --targets agy,claude,codex,pi --full
 ```
 
-Add `--enable-timer` if you also want the 5-minute zero-token `systemd --user` watchdog.
+`--full` (`--wire-hooks --wire-rules`) installs the CLI, links skills, wires native hooks/extensions, and syncs the always-on `Small / Medium / Large` auto-triage rule block into `agy`, `claude`, `codex`, and `pi` — so it works automatically in normal sessions with no extra commands. Add `--enable-timer` if you also want the 5-minute zero-token `systemd --user` watchdog.
 
 ### 1. Auto-Triage by Task Size (`agentfork auto` — Recommended Default)
 
