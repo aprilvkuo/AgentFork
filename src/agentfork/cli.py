@@ -10,7 +10,7 @@ from agentfork import __version__
 from agentfork.adapters import agy, claude
 from agentfork.core.auditor import collect_diagnostics, evaluate_alerts, render_markdown_report, run_watch
 from agentfork.core.config import load_config
-from agentfork.core.orchestrator import load_workflow, run_stage, run_workflow
+from agentfork.core.orchestrator import load_workflow, run_goal, run_stage, run_workflow
 from agentfork.core.schema import WorkerStage
 
 
@@ -96,6 +96,29 @@ def _cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_goal(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    summary = run_goal(
+        args.objective,
+        cfg=cfg,
+        work_dir=args.cwd or ".",
+        verify_cmd=args.verify or "",
+        max_retries=args.max_retries,
+        use_brain_planner=not args.no_brain_plan,
+        max_workers=args.max_workers,
+        dry_run=args.dry_run,
+    )
+    if args.json:
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+    else:
+        status = "OK" if summary["succeeded"] else "FAILED"
+        print(f"AgentFork Goal [{status}] run_id={summary['run_id']} retries={summary['retries_used']}")
+        print(f"Run dir: {summary['run_dir']}")
+        for r in summary["results"]:
+            print(f"- [{r['stage']}] role={r['role']} cli={r['cli']} model={r['model'] or 'default'} rc={r['returncode']} ({r['duration_sec']}s) -> {r['handoff_path']}")
+    return 0 if summary["succeeded"] else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="agentfork",
@@ -140,6 +163,17 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--dry-run", action="store_true", help="Preview execution plan without spawning CLIs")
     p_run.add_argument("--json", action="store_true", help="Output JSON results")
     p_run.set_defaults(func=_cmd_run)
+
+    p_goal = sub.add_parser("goal", help="Autonomously plan, execute, verify, and retry a natural-language goal.")
+    p_goal.add_argument("objective", help="High-level goal description")
+    p_goal.add_argument("--verify", help="Explicit verification command (e.g. 'pytest -q')")
+    p_goal.add_argument("--max-retries", type=int, default=2, help="Auto fix->verify retries on failure (default: 2)")
+    p_goal.add_argument("--no-brain-plan", action="store_true", help="Skip Brain LLM planning and use deterministic Scout->Coder->Verifier")
+    p_goal.add_argument("--cwd", help="Working directory")
+    p_goal.add_argument("--max-workers", type=int, default=4, help="Max parallel workers per wave")
+    p_goal.add_argument("--dry-run", action="store_true", help="Preview planned stages without spawning CLIs")
+    p_goal.add_argument("--json", action="store_true", help="Output JSON summary")
+    p_goal.set_defaults(func=_cmd_goal)
 
     args = parser.parse_args(argv)
     return int(args.func(args))

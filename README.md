@@ -27,10 +27,21 @@ Zero third-party Python dependencies (Python 3.10+ stdlib only):
 ```bash
 cd ~/Projects/AgentFork
 chmod +x install.sh
-./install.sh --targets agy,claude,codex,pi
+./install.sh --targets agy,claude,codex,pi --wire-hooks
 ```
 
-### 1. Cross-CLI Audit & Watchdog
+Add `--enable-timer` if you also want the 5-minute zero-token `systemd --user` watchdog.
+
+### 1. Autonomous Brain/Worker Goal Loop (`agentfork goal`)
+
+Describe a high-level objective once — AgentFork invokes your configured **Brain** to plan stages, dispatches heterogeneous short-lived workers (`scout -> coder -> verifier`) inside an isolated `.agentfork/runs/<run_id>/` directory, and automatically retries fresh `coder -> verifier` workers if verification fails:
+
+```bash
+agentfork goal "Refactor auth middleware and add unit tests" --verify "pytest -q" --max-retries 2
+agentfork goal "Fix pagination bug" --cwd /path/to/repo --dry-run
+```
+
+### 2. Cross-CLI Audit & Watchdog
 
 ```bash
 agentfork audit                       # Markdown report across agy, claude, codex, pi

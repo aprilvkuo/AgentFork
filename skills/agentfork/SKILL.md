@@ -21,7 +21,18 @@ agentfork audit --targets agy,codex # Filter specific CLIs
 agentfork watch --dry-run           # Preview watchdog alerts
 ```
 
-## 2. Heterogeneous Worker Forking (`agentfork fork` / `agentfork run`)
+## 2. Autonomous Goal Loop (`agentfork goal`)
+
+Let the Brain plan, dispatch heterogeneous workers (`scout -> coder -> verifier`),
+isolate handoffs per run (`.agentfork/runs/<run_id>/`), and automatically retry
+fresh `coder -> verifier` workers on test failure:
+
+```bash
+agentfork goal "Refactor auth middleware and add unit tests" --verify "pytest -q" --max-retries 2
+agentfork goal "Fix pagination bug" --cwd /path/to/repo --dry-run
+```
+
+## 3. Single Worker & Explicit DAG (`agentfork fork` / `agentfork run`)
 
 Fork a single short-lived worker using role routing from `~/.config/agentfork/config.json`:
 
