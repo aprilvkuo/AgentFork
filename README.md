@@ -1,5 +1,7 @@
 # AgentFork
 
+**English** | [简体中文](README_CN.md)
+
 **Fork short-lived, model-tiered workers from a lean Brain across `agy`, `claude`, `codex`, and `pi` — stay under 200k context and at 1× standard quota.**
 
 ---
