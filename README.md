@@ -93,6 +93,24 @@ agentfork run config/workflow.example.json --cwd /path/to/repo --dry-run
 agentfork run config/workflow.example.json --cwd /path/to/repo
 ```
 
+### 4. Switch Quota / Model Tiering Profiles (`economy` / `balanced` / `quality`)
+
+AgentFork ships with three built-in profiles and supports project-local overrides (`.agentfork/config.json` overrides `~/.config/agentfork/config.json`):
+
+| Profile | `auto_route_flash` (AGY hook) | Default Role Models (`brain` / `scout` / `coder` / `verifier`) | Best For |
+|---|---|---|---|
+| `economy` | `true` | `pro` / `flash_lite` / `flash` / `flash_lite` | Maximum quota savings |
+| `balanced` *(default)* | `true` | `pro` / `flash` / `codex` / `flash` | Fast scouts + flagship implementation |
+| `quality` | `false` | `pro` / `pro` / `codex` / `pro` | Abundant quota; never downgrades subagents to `flash` (keeps 1× built-in & <200k guards) |
+
+```bash
+agentfork profile show                       # inspect active profile & resolved roles
+agentfork profile list                       # list built-in presets
+agentfork profile set quality                # switch globally & sync managed CLI rule blocks
+agentfork profile set quality --local        # override for current repo only (.agentfork/config.json)
+./install.sh --full --profile quality        # install directly with a chosen profile
+```
+
 ---
 
 ## Architecture

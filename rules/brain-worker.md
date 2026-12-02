@@ -7,8 +7,8 @@ Apply these standing rules automatically on every task — no extra commands nee
    - **Medium** (feature/bugfix + tests, 3+ files, or moderate exploration): run **Scout (fast/cheap model) → Implement → Verify (fast/cheap model)** so the main session stays lean.
    - **Large** (>800-line giant files, multi-module refactor, heavy logs, or iterative test-fix loops): act as a lean Brain and split into short-lived workers (<180k each) or invoke `agentfork auto "<task>"` for isolated per-run handoffs and automatic retry.
 
-2. **Model-Tiered & 1× Standard Quota Only**
-   - Use lightweight models (`flash` / `haiku` / `mini`) for scouting, log summarization, linting, tests, and QA; reserve flagship models (`pro` / `opus` / `high`) strictly for core algorithms, architecture, and hard debugging.
+2. **Model Policy & 1× Standard Quota Only**
+   - Follow the active `agentfork profile` (`economy` / `balanced` / `quality`): use `balanced` (lightweight models for scout/verify, flagship for implementation) by default, or switch to `agentfork profile set quality` when quota is abundant to keep `inherit`/`pro` across roles.
    - On Antigravity (`agy >= 1.5.17`), **always use built-in subagents (`research` / `self`) or headless `agy -p` without `--agent`**. Never use custom agents (`.agents/agents/*`, `~/.gemini/config/agents/*`, `define_subagent`, or `agy --agent <custom>`), which incur a 4× quota multiplier.
 
 3. **Scout-First on Large Files & Logs**

@@ -102,6 +102,24 @@ agentfork fork --role scout "定位 scripts/runner.py 的核心入口与行号"
 agentfork run config/workflow.example.json --cwd /path/to/repo
 ```
 
+### 4. 模型档位预设与项目级配置（`economy` / `balanced` / `quality`）
+
+支持按当前额度情况一键切换档位，并支持项目级 `.agentfork/config.json` 覆盖全局 `~/.config/agentfork/config.json`：
+
+| 档位 | `auto_route_flash`（AGY Hook 自动降级） | 默认角色模型（`brain` / `scout` / `coder` / `verifier`） | 适用场景 |
+|---|---|---|---|
+| `economy` | `true` | `pro` / `flash_lite` / `flash` / `flash_lite` | 极致省额度 |
+| `balanced`（默认） | `true` | `pro` / `flash` / `codex` / `flash` | 均衡：探索/验证用 flash，实现用旗舰 |
+| `quality` | `false` | `pro` / `pro` / `codex` / `pro` | 额度充裕：不把 subagent 自动降级为 flash（仍保留 1× 内置与 <200k 护栏） |
+
+```bash
+agentfork profile show                       # 查看当前生效档位与角色路由
+agentfork profile list                       # 列出内置档位
+agentfork profile set quality                # 全局切换为质量优先并同步已托管的 CLI 规则块
+agentfork profile set quality --local        # 仅对当前仓库生效（写入 .agentfork/config.json）
+./install.sh --full --profile quality        # 安装时直接指定档位
+```
+
 ---
 
 ## 仓库结构

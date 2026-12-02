@@ -3,6 +3,7 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGETS="agy,claude,codex,pi"
+PROFILE=""
 DRY_RUN=0
 WIRE_HOOKS=0
 WIRE_RULES=0
@@ -11,18 +12,24 @@ ENABLE_TIMER=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --targets) TARGETS="$2"; shift 2 ;;
+    --profile) PROFILE="$2"; shift 2 ;;
     --wire-hooks) WIRE_HOOKS=1; shift ;;
     --wire-rules) WIRE_RULES=1; shift ;;
     --full) WIRE_HOOKS=1; WIRE_RULES=1; shift ;;
     --enable-timer) ENABLE_TIMER=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help)
-      echo "Usage: ./install.sh [--targets agy,claude,codex,pi] [--full] [--wire-hooks] [--wire-rules] [--enable-timer] [--dry-run]"
+      echo "Usage: ./install.sh [--targets agy,claude,codex,pi] [--profile economy|balanced|quality] [--full] [--wire-hooks] [--wire-rules] [--enable-timer] [--dry-run]"
       exit 0
       ;;
     *) echo "Unknown arg: $1" >&2; exit 1 ;;
   esac
 done
+
+if [[ -n "$PROFILE" && "$PROFILE" != "economy" && "$PROFILE" != "balanced" && "$PROFILE" != "quality" ]]; then
+  echo "Invalid --profile: $PROFILE (expected: economy | balanced | quality)" >&2
+  exit 1
+fi
 
 run() {
   if [[ "$DRY_RUN" -eq 1 ]]; then
@@ -34,30 +41,17 @@ run() {
 
 sync_rule_block() {
   local target_file="$1"
+  local effective_profile="${PROFILE:-balanced}"
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "[dry-run] sync AgentFork rule block -> $target_file"
+    echo "[dry-run] sync AgentFork rule block (profile=$effective_profile) -> $target_file"
     return
   fi
-  python3 - "$target_file" "$REPO_DIR/rules/brain-worker.md" <<'PY'
-import os, re, sys
-target, src = sys.argv[1], sys.argv[2]
-os.makedirs(os.path.dirname(target), exist_ok=True)
-with open(src, "r", encoding="utf-8") as f:
-    body = f.read().strip()
-block = f"<!-- AGENTFORK:START -->\n{body}\n<!-- AGENTFORK:END -->"
-existing = ""
-if os.path.isfile(target):
-    with open(target, "r", encoding="utf-8") as f:
-        existing = f.read()
-if "<!-- AGENTFORK:START -->" in existing and "<!-- AGENTFORK:END -->" in existing:
-    updated = re.sub(r"<!-- AGENTFORK:START -->.*?<!-- AGENTFORK:END -->", block, existing, flags=re.DOTALL)
-elif existing.strip():
-    updated = existing.rstrip() + "\n\n" + block + "\n"
-else:
-    updated = block + "\n"
-with open(target, "w", encoding="utf-8") as f:
-    f.write(updated)
-print(f"    Synced always-on rule block in {target}")
+  PYTHONPATH="$REPO_DIR/src${PYTHONPATH:+:$PYTHONPATH}" python3 - "$target_file" "$effective_profile" <<'PY'
+import sys
+from agentfork.core.config import sync_rule_block_file
+target, profile = sys.argv[1], sys.argv[2]
+sync_rule_block_file(target, profile=profile)
+print(f"    Synced always-on rule block (profile={profile}) in {target}")
 PY
 }
 
@@ -128,6 +122,15 @@ fi
 if [[ ! -f "$HOME/.config/agentfork/config.json" ]]; then
   echo "==> Creating default ~/.config/agentfork/config.json"
   run cp "$REPO_DIR/config/agentfork.example.json" "$HOME/.config/agentfork/config.json"
+fi
+
+if [[ -n "$PROFILE" ]]; then
+  echo "==> Applying quota/model profile: $PROFILE"
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "[dry-run] agentfork profile set $PROFILE --no-sync-rules"
+  else
+    PYTHONPATH="$REPO_DIR/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m agentfork.cli profile set "$PROFILE" --no-sync-rules
+  fi
 fi
 
 IFS=',' read -ra TARGET_ARR <<< "$TARGETS"

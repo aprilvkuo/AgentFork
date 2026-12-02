@@ -9,7 +9,12 @@ import sys
 from agentfork import __version__
 from agentfork.adapters import agy, claude
 from agentfork.core.auditor import collect_diagnostics, evaluate_alerts, render_markdown_report, run_watch
-from agentfork.core.config import load_config
+from agentfork.core.config import (
+    PROFILES,
+    load_config,
+    save_profile,
+    sync_installed_rule_blocks,
+)
 from agentfork.core.orchestrator import load_workflow, run_goal, run_stage, run_workflow
 from agentfork.core.schema import WorkerStage
 from agentfork.core.triage import triage_task
@@ -39,7 +44,8 @@ def _cmd_hook(args: argparse.Namespace) -> int:
         payload = json.loads(raw) if raw.strip() else {}
         if not isinstance(payload, dict):
             payload = {}
-        cfg = load_config(args.config)
+        work_dir = payload.get("cwd") or payload.get("workspacePath") or payload.get("workspace")
+        cfg = load_config(args.config, work_dir=work_dir if isinstance(work_dir, str) else None)
         if args.provider == "agy" and args.event == "pre-tool-use":
             out = agy.handle_pre_tool_use(payload, cfg)
         elif args.provider == "agy" and args.event == "post-invocation":
@@ -57,7 +63,8 @@ def _cmd_hook(args: argparse.Namespace) -> int:
 
 
 def _cmd_fork(args: argparse.Namespace) -> int:
-    cfg = load_config(args.config)
+    work_dir = args.cwd or "."
+    cfg = load_config(args.config, work_dir=work_dir)
     stage = WorkerStage(
         name=args.name or args.role,
         role=args.role,
@@ -68,7 +75,7 @@ def _cmd_fork(args: argparse.Namespace) -> int:
         timeout_sec=args.timeout,
         handoff_out=args.handoff or "",
     )
-    res = run_stage(stage, cfg=cfg, work_dir=args.cwd or ".", dep_handoffs={}, dry_run=args.dry_run)
+    res = run_stage(stage, cfg=cfg, work_dir=work_dir, dep_handoffs={}, dry_run=args.dry_run)
     if args.json:
         print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
     else:
@@ -80,12 +87,13 @@ def _cmd_fork(args: argparse.Namespace) -> int:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
-    cfg = load_config(args.config)
+    work_dir = args.cwd or "."
+    cfg = load_config(args.config, work_dir=work_dir)
     stages = load_workflow(args.workflow)
     results = run_workflow(
         stages,
         cfg=cfg,
-        work_dir=args.cwd or ".",
+        work_dir=work_dir,
         max_workers=args.max_workers,
         dry_run=args.dry_run,
     )
@@ -98,11 +106,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
 
 def _cmd_goal(args: argparse.Namespace) -> int:
-    cfg = load_config(args.config)
+    work_dir = args.cwd or "."
+    cfg = load_config(args.config, work_dir=work_dir)
     summary = run_goal(
         args.objective,
         cfg=cfg,
-        work_dir=args.cwd or ".",
+        work_dir=work_dir,
         verify_cmd=args.verify or "",
         max_retries=args.max_retries,
         use_brain_planner=not args.no_brain_plan,
@@ -121,8 +130,8 @@ def _cmd_goal(args: argparse.Namespace) -> int:
 
 
 def _cmd_auto(args: argparse.Namespace) -> int:
-    cfg = load_config(args.config)
     work_dir = args.cwd or "."
+    cfg = load_config(args.config, work_dir=work_dir)
     decision = triage_task(args.task, work_dir=work_dir, verify_cmd=args.verify or "")
 
     if decision.tier == "small":
@@ -163,6 +172,73 @@ def _cmd_auto(args: argparse.Namespace) -> int:
         for r in out["results"]:
             print(f"- [{r['stage']}] role={r['role']} cli={r['cli']} model={r['model'] or 'default'} rc={r['returncode']} ({r['duration_sec']}s) -> {r['handoff_path']}")
     return 0 if out["succeeded"] else 1
+
+
+def _cmd_profile(args: argparse.Namespace) -> int:
+    action = args.action or "show"
+    work_dir = args.cwd or "."
+
+    if action == "list":
+        if args.json:
+            print(json.dumps(PROFILES, ensure_ascii=False, indent=2))
+        else:
+            for name, spec in PROFILES.items():
+                roles_str = ", ".join(
+                    f"{r}={s['cli']}:{s['model'] or 'default'}" for r, s in spec["roles"].items()
+                )
+                print(f"- {name}: auto_route_flash={spec['auto_route_flash']} | {roles_str}")
+                print(f"  {spec['description']}")
+        return 0
+
+    if action == "set":
+        if not args.name or args.name not in PROFILES:
+            print(f"Invalid profile: {args.name!r}. Choose from: {', '.join(PROFILES)}", file=sys.stderr)
+            return 2
+        target, saved = save_profile(
+            args.name,
+            local=args.local,
+            work_dir=work_dir,
+            config_path=args.config,
+        )
+        synced: list[str] = []
+        if not args.local and not args.no_sync_rules and not args.config:
+            synced = sync_installed_rule_blocks(args.name)
+        out = {
+            "profile": args.name,
+            "config_path": target,
+            "local": args.local,
+            "auto_route_flash": saved["auto_route_flash"],
+            "roles": saved["roles"],
+            "synced_rules": synced,
+        }
+        if args.json:
+            print(json.dumps(out, ensure_ascii=False, indent=2))
+        else:
+            scope = "project-local" if args.local else "global"
+            print(f"AgentFork profile set to '{args.name}' ({scope}: {target})")
+            print(f"  auto_route_flash={saved['auto_route_flash']}")
+            for role_name, spec in saved["roles"].items():
+                print(f"  role.{role_name}: cli={spec['cli']} model={spec['model'] or 'default'}")
+            if synced:
+                print(f"  synced rules: {', '.join(synced)}")
+        return 0
+
+    # default: show
+    cfg = load_config(args.config, work_dir=work_dir)
+    out = {
+        "profile": cfg.get("profile", "balanced"),
+        "auto_route_flash": bool(cfg.get("auto_route_flash", True)),
+        "block_4x_custom_agents": bool(cfg.get("block_4x_custom_agents", True)),
+        "roles": cfg.get("roles") or {},
+    }
+    if args.json:
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+    else:
+        print(f"Active AgentFork profile: {out['profile']}")
+        print(f"  auto_route_flash={out['auto_route_flash']}  block_4x_custom_agents={out['block_4x_custom_agents']}")
+        for role_name, spec in out["roles"].items():
+            print(f"  role.{role_name}: cli={spec.get('cli', '')} model={spec.get('model') or 'default'}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -230,6 +306,15 @@ def main(argv: list[str] | None = None) -> int:
     p_auto.add_argument("--dry-run", action="store_true", help="Preview triage & execution plan without spawning CLIs")
     p_auto.add_argument("--json", action="store_true", help="Output JSON result")
     p_auto.set_defaults(func=_cmd_auto)
+
+    p_profile = sub.add_parser("profile", help="Inspect or switch quota/model tiering profile (economy|balanced|quality).")
+    p_profile.add_argument("action", nargs="?", default="show", choices=["show", "list", "set"], help="Action (default: show)")
+    p_profile.add_argument("name", nargs="?", choices=list(PROFILES.keys()), help="Profile name for 'set'")
+    p_profile.add_argument("--local", action="store_true", help="Write to project-local .agentfork/config.json instead of global config")
+    p_profile.add_argument("--cwd", help="Working directory for reading/writing project-local config")
+    p_profile.add_argument("--no-sync-rules", action="store_true", help="Do not update managed AgentFork blocks in installed CLI rule files")
+    p_profile.add_argument("--json", action="store_true", help="Output JSON")
+    p_profile.set_defaults(func=_cmd_profile)
 
     args = parser.parse_args(argv)
     return int(args.func(args))

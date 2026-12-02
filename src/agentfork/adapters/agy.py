@@ -387,9 +387,11 @@ def _should_route_to_flash(spec: dict[str, Any]) -> tuple[bool, str]:
 
 
 def handle_pre_tool_use(payload: dict[str, Any], cfg: dict[str, Any] | None = None) -> dict[str, Any]:
-    """PreToolUse hook: block 4x custom agents and auto-route lightweight subagents to flash."""
-    cfg = cfg or load_config()
+    """PreToolUse hook: block 4x custom agents and optionally auto-route lightweight subagents to flash."""
+    work_dir = _clean_str(payload.get("cwd") or payload.get("workspacePath") or payload.get("workspace")) or None
+    cfg = cfg or load_config(work_dir=work_dir)
     block_4x = bool(cfg.get("block_4x_custom_agents", True))
+    auto_route_flash = bool(cfg.get("auto_route_flash", True))
 
     tool_call = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
     tool_name = _clean_str(tool_call.get("name")).lower()
@@ -427,9 +429,9 @@ def handle_pre_tool_use(payload: dict[str, Any], cfg: dict[str, Any] | None = No
                     ),
                 }
 
-    # 2. Auto-route lightweight subagents to flash (if parent isn't already flash)
+    # 2. Auto-route lightweight subagents to flash (if enabled by profile/config and parent isn't already flash)
     parent_model = _clean_str(payload.get("modelName")).lower()
-    if tool_name == "invoke_subagent" and "flash" not in parent_model:
+    if auto_route_flash and tool_name == "invoke_subagent" and "flash" not in parent_model:
         if any(k in args for k in ("TypeName", "Role", "Prompt", "typeName", "role", "prompt")):
             route, reason = _should_route_to_flash(args)
             if route:

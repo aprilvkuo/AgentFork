@@ -1,5 +1,6 @@
 {
   "enabled": true,
+  "profile": "balanced",
   "targets": ["agy", "claude", "codex", "pi"],
   "burn_10m_warning_m": 15.0,
   "burn_10m_critical_m": 25.0,
@@ -16,6 +17,7 @@
   "context_guard_urgent_k": 260,
   "context_guard_reset_k": 140,
   "block_4x_custom_agents": true,
+  "auto_route_flash": true,
   "roles": {
     "brain": { "cli": "agy", "model": "pro" },
     "scout": { "cli": "agy", "model": "flash" },
